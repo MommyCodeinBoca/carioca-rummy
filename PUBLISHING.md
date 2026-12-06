@@ -56,6 +56,19 @@ deploy goes to a different Worker and the site never changes.
 
     ./publish.sh
 
+It runs the tests, **rebuilds `Carioca Rummy.app`**, pushes, and waits until the
+new version is actually serving before it returns.
+
+The app rebuild is not optional and was not always there. The app bundles its
+own copy of the game, so it does not follow the live site: built once at v1.3
+and left alone, it was still playing v1.3 eight versions later, while every
+`./publish.sh` reported success because the website was indeed correct.
+
+    ./publish.sh --verify
+
+prints all three versions — live, Mac app, working copy — so that kind of drift
+is visible in one line.
+
 It refuses unless you are on main with everything committed, runs the suites
 and the phone-layout check, and only then fast-forwards `release` and pushes.
 That push is the only thing that ever builds the site.

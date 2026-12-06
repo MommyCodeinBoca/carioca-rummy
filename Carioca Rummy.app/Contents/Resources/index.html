@@ -221,8 +221,13 @@ body {
 /* Smaller cards are a smaller --card-w, never a transform. `scale()` leaves
    the layout box at full size, which is what filled the table with big empty
    rectangles behind the melds. */
-.mini  { --card-w: 40px; --card-h: 57px; }
-.micro { --card-w: 30px; --card-h: 43px; }
+/* The other seats' cards are a FRACTION of the table's, not a fixed size.
+   They were 40px and 30px whatever the screen, which was invisible while the
+   main card was capped at 78 — and glaring the moment the cap came off, with
+   a hand of 128px cards above a row of 40px melds. Their melds are the half
+   she reads, and since v1.9 the half she plays onto. fitCards() sets these. */
+.mini  { --card-w: var(--mini-w, 40px);  --card-h: var(--mini-h, 57px); }
+.micro { --card-w: var(--micro-w, 30px); --card-h: var(--micro-h, 43px); }
 
 /* ── THE LAYOUT ───────────────────────────────────────────────────────
    A column, not absolute positions. North's melds used to flow down over
@@ -322,28 +327,29 @@ body {
   100% { filter: none; }
 }
 
-/* The hold prompt. It used to be a small button that appeared for three and a
-   half seconds and vanished, which is not a window anybody can use — and her
-   own rule is the opposite of a flash:
-     "they should say 'hold' and they have a few minutes to think"
-   So it waits, it says what the card is, and it sits where the eye already is:
-   under the discard pile it is talking about. */
+/* The hold prompt. It waits rather than flashing — her rule is "they have a
+   few minutes to think" — but it used to wait in the MIDDLE OF THE TABLE:
+ *
+ *   "the message box is way too large in the middle and i cannot see my cards
+ *    when the message is there, so i can't see whether i need the card or not"
+ *
+ * Deciding whether you want the card is precisely when you need to look at
+ * your hand, and the box was covering it. It is a strip in the action row now
+ * — one line, in the space the buttons occupy, which are disabled during
+ * somebody else's turn anyway. Nothing it can cover is anything you need. */
 #hold-wrap {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, 14px);
-  z-index: 250; display: none; text-align: center;
-  background: rgba(0,0,0,0.82); border: 3px solid var(--gold);
-  border-radius: 14px; padding: 14px 20px 12px;
-  box-shadow: 0 10px 34px rgba(0,0,0,0.6);
-  animation: holdIn .22s ease-out;
+  display: none; align-items: center; justify-content: center;
+  flex-wrap: wrap; gap: 9px;
+  background: rgba(0,0,0,0.72); border: 2px solid var(--gold);
+  border-radius: 999px; padding: 5px 14px;
+  animation: holdIn .2s ease-out;
 }
-@keyframes holdIn { from { opacity: 0; transform: translate(-50%, 26px); } }
-#hold-say { font-weight: 800; font-size: 1.02rem; margin-bottom: 10px; }
-#hold-note { font-size: .74rem; opacity: .72; margin-top: 7px; }
-#hold-btn {
-  padding: 13px 26px; font-size: 1.05rem;
-  background: linear-gradient(#e8b61d, #b07d07); color: #2b1d00;
-}
-#hold-bar { height: 5px; margin-top: 9px; background: rgba(0,0,0,0.45);
+@keyframes holdIn { from { opacity: 0; transform: translateY(8px); } }
+#hold-say  { font-weight: 800; font-size: 0.92rem; }
+#hold-note { font-size: .72rem; opacity: .7; }
+#hold-btn  { background: linear-gradient(#e8b61d, #b07d07); color: #2b1d00; }
+#hold-wrap .action-btn { padding: 6px 14px; font-size: 0.86rem; }
+#hold-bar { width: 100%; height: 4px; background: rgba(0,0,0,0.45);
             border-radius: 3px; overflow: hidden; }
 #hold-bar i { display: block; height: 100%; background: var(--gold); width: 100%; }
 /* The pile is the thing being offered, so it is clickable while the prompt is
@@ -373,18 +379,16 @@ body {
   <div class="row" id="row-acts">
     <div id="me-bar" class="row" style="gap:7px;"></div>
     <div id="actions" class="row"></div>
+    <div id="hold-wrap">
+      <div id="hold-say">West threw the 7♦</div>
+      <button class="action-btn" id="hold-btn">✋ HOLD it</button>
+      <button class="action-btn" id="pass-btn">Pass</button>
+      <div id="hold-note">you will draw a penalty card too</div>
+      <div id="hold-bar"><i></i></div>
+    </div>
   </div>
   <div id="row-hand"><div id="my-hand" class="fan"></div></div>
 
-  <div id="hold-wrap">
-    <div id="hold-say">West threw the 7♦</div>
-    <div style="display:flex;gap:10px;justify-content:center;">
-      <button class="action-btn" id="hold-btn">✋ HOLD it</button>
-      <button class="action-btn" id="pass-btn">Pass</button>
-    </div>
-    <div id="hold-bar"><i></i></div>
-    <div id="hold-note">you will draw a penalty card too</div>
-  </div>
   <div id="banner"></div>
   <div id="overlay"><div class="panel">
     <h2>Carioca Rummy</h2>
@@ -401,7 +405,7 @@ body {
 // to it, in her words, are quoted at the rule they settle.
 // ════════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = '1.3';
+const APP_VERSION = '1.11';
 
 // ── THE DECK ────────────────────────────────────────────────────────────
 //   "2 decks of 52 cards including the 4 jokers are used for 2 to 5 players.
@@ -493,7 +497,18 @@ function isTrio(cards) {
   const nat = cards.filter(c => !c.isJoker);
   if (nat.length === 0) return false;
   const rank = nat[0].rank;
-  return nat.every(c => c.rank === rank);
+  if (!nat.every(c => c.rank === rank)) return false;
+  // ONE JOKER IN A TRIO OF THREE.
+  //
+  //   "a trio can only have one joker yes correct if only 3"
+  //
+  // Tied to the size, which is what she said — three cards carry one joker, so
+  // the smallest trio is always two real cards and a stand-in. A trio that has
+  // GROWN past three is not limited here; the run rule about jokers touching
+  // has no meaning for a trio, where the cards have no order to be next to
+  // each other in.
+  if (cards.length === TRIO_MIN && cards.length - nat.length > 1) return false;
+  return true;
 }
 
 function trioRank(cards) {
@@ -517,7 +532,11 @@ function trioRank(cards) {
 // The order a run is HELD in does not matter — the player drops cards in and
 // the game works out whether they form one. So this asks whether the cards can
 // be ARRANGED into a run, not whether they already are.
-function isRun(cards) {
+// `allowTouchingJokers` is for DIAGNOSIS ONLY — it answers "would this have
+// been a run but for the jokers touching?", so the refusal can say which rule
+// it broke instead of the catch-all "that does not fit your run". No rule path
+// passes it.
+function isRun(cards, allowTouchingJokers) {
   if (!Array.isArray(cards) || cards.length < RUN_MIN) return false;
   if (cards.length > RANKS.length) return false;      // cannot lap the circle
   const nat = cards.filter(c => !c.isJoker);
@@ -537,7 +556,24 @@ function isRun(cards) {
     const slots = new Set();
     for (let k = 0; k < cards.length; k++) slots.add((start + k) % RANKS.length);
     if (!idx.every(i => slots.has(i))) continue;
-    if (slots.size - nat.length === jokers) return true;
+    if (slots.size - nat.length !== jokers) continue;
+    // NO TWO JOKERS SIDE BY SIDE.
+    //
+    //   "Jokers cannot be next to each other."
+    //
+    // The slots a natural does not occupy are the ones jokers fill, so two
+    // consecutive empty slots mean two jokers touching. Checked here rather
+    // than on the laid-out order because every path that builds or extends a
+    // run comes through isRun, and a rule enforced in one place cannot drift
+    // from a rule enforced in another.
+    const held = new Set(idx);
+    let adjacent = false;
+    for (let k = 0; k + 1 < cards.length; k++) {
+      const a = (start + k) % RANKS.length, b = (start + k + 1) % RANKS.length;
+      if (!held.has(a) && !held.has(b)) { adjacent = true; break; }
+    }
+    if (adjacent && !allowTouchingJokers) continue;
+    return true;
   }
   return false;
 }
@@ -592,6 +628,14 @@ function resolveRun(cards, declared) {
     if (!idx.every(i => slots.includes(i))) continue;
     const gaps = slots.filter(i => !idx.includes(i));
     if (gaps.length !== jokers.length) continue;
+    // No two jokers side by side — the same rule isRun() applies, asked of the
+    // laid-out order. Both have to agree or a run would validate and then be
+    // impossible to name, or be offered as a choice that isRun then refused.
+    let touching = false;
+    for (let k = 0; k + 1 < slots.length; k++) {
+      if (gaps.includes(slots[k]) && gaps.includes(slots[k + 1])) { touching = true; break; }
+    }
+    if (touching) continue;
     fits.push({ slots, gaps });
   }
   if (!fits.length) return null;
@@ -944,12 +988,31 @@ function layContract(seat, groups, declares) {
 // `declared` names any joker being added to a run that could sit at either
 // end — one rank per such joker. Omitted, an ambiguous add is refused and the
 // caller is told to ask.
-function layOff(seat, cards, meldIndex, declared) {
+// `ownerSeat` is whose meld is being added to, and it defaults to the player's
+// own — which is all this used to allow.
+//
+//   "After a player melds his contract, if they have cards of the same value as
+//    a trio or cards that fit into the sequence of a run on other player's
+//    melded cards, they can place them there."
+//
+// Once your contract is down the whole table is playable, not just your own
+// half of it, and that is most of what makes the later contracts finishable.
+// The placement rules do not change at all: a trio takes its own rank, a run
+// takes what extends its sequence, and the run is re-read into order afterwards
+// exactly as before. Only whose melds are reachable changes.
+function layOff(seat, cards, meldIndex, declared, ownerSeat) {
   const p = G.players[seat];
+  if (ownerSeat === undefined) ownerSeat = seat;
   if (G.turn !== seat || G.phase !== 'meld') return { ok: false, why: 'not your turn' };
   if (!p.down) return { ok: false, why: 'lay your contract first' };
-  const meld = p.melds[meldIndex];
-  if (!meld) return { ok: false, why: 'no such meld of yours' };
+  const owner = G.players[ownerSeat];
+  if (!owner) return { ok: false, why: 'no such player' };
+  // Their contract has to be down too. It always is if they have melds at all,
+  // but a meld index into an empty list is the kind of thing a UI does once.
+  if (!owner.down) return { ok: false, why: 'they have not laid their contract' };
+  const meld = owner.melds[meldIndex];
+  if (!meld) return { ok: false, why: ownerSeat === seat ? 'no such meld of yours'
+                                                         : 'no such meld' };
   if (!cards.every(c => p.hand.includes(c))) return { ok: false, why: 'not in your hand' };
   // A turn ENDS with a card thrown, always:
   //
@@ -963,7 +1026,15 @@ function layOff(seat, cards, meldIndex, declared) {
   }
   const after = [...meld.cards, ...cards];
   const stillGood = meld.type === 'trio' ? isTrio(after) : isRun(after);
-  if (!stillGood) return { ok: false, why: `that does not fit your ${meld.type}` };
+  if (!stillGood) {
+    // Name the rule rather than shrug. Two jokers that would land side by side
+    // is a legal-looking move refused for a reason the player cannot see on
+    // the table, and that is exactly how the last one got reported as a bug.
+    if (meld.type === 'run' && isRun(after, true)) {
+      return { ok: false, why: 'jokers cannot be next to each other' };
+    }
+    return { ok: false, why: `that does not fit that ${meld.type}` };
+  }
 
   if (meld.type === 'run') {
     // A RUN IS KEPT IN SEQUENCE.
@@ -991,7 +1062,10 @@ function layOff(seat, cards, meldIndex, declared) {
     // could ever match. The second joker could not be placed at all.
     const want = (declared && declared.length) ? declared : held;
     const r = resolveRun(after, want.length ? want : undefined);
-    if (!r) return { ok: false, why: 'that does not fit your run' };
+    if (!r) {
+      if (isRun(after, true)) return { ok: false, why: 'jokers cannot be next to each other' };
+      return { ok: false, why: 'that does not fit that run' };
+    }
     if (r.need === 'declare') {
       // Only arrangements in which every rank already claimed is still claimed
       // by SOME joker in the run. The jokers may shuffle which of them is
@@ -1007,7 +1081,7 @@ function layOff(seat, cards, meldIndex, declared) {
         if (keep.length) choices = keep;
       }
       // Narrowed to one, there is nothing left to ask.
-      if (choices.length === 1) return layOff(seat, cards, meldIndex, choices[0]);
+      if (choices.length === 1) return layOff(seat, cards, meldIndex, choices[0], ownerSeat);
       // A joker that could cap either end is the player's choice, not ours.
       //
       //   "i just placed a joker i had in my hand, and it only took it on the
@@ -1105,6 +1179,14 @@ function cardBuysJoker(card, want) {
 function exchangeJoker(seat, card, ownerSeat, meldIndex, jokerCard) {
   const p = G.players[seat];
   if (G.turn !== seat || G.phase !== 'meld') return { ok: false, why: 'not your turn' };
+  // THE CONTRACT COMES FIRST.
+  //
+  //   "Players have to meld their contract before stealing a joker."
+  //
+  // Nothing checked this, so a player still holding their whole hand could lift
+  // a joker off somebody else's meld — the most valuable card in the game, for
+  // free, without having committed anything to the table.
+  if (!p.down) return { ok: false, why: 'lay your contract before taking a joker' };
   if (!p.hand.includes(card)) return { ok: false, why: 'not in your hand' };
   const meld = G.players[ownerSeat] && G.players[ownerSeat].melds[meldIndex];
   if (!meld) return { ok: false, why: 'no such meld' };
@@ -1233,6 +1315,18 @@ function runWindows(hand) {
       for (let k = 0; k < RUN_MIN; k++) ranks.push(RANKS[(start + k) % RANKS.length]);
       const have = ranks.filter(r => (sup.exact.get(r + '|' + suit) || 0) > 0);
       if (!have.length) continue;
+      // NOR A WINDOW WHOSE JOKERS WOULD TOUCH.
+      //
+      //   "Jokers cannot be next to each other."
+      //
+      // The ranks this hand cannot cover are the ones jokers fill. Two missing
+      // in a row is two jokers in a row, which isRun now refuses — so planning
+      // around such a window would promise a contract that cannot be laid.
+      let touching = false;
+      for (let k = 0; k + 1 < ranks.length; k++) {
+        if (!have.includes(ranks[k]) && !have.includes(ranks[k + 1])) { touching = true; break; }
+      }
+      if (touching) continue;
       const key = suit + ':' + have.join(',');
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1266,16 +1360,67 @@ function readHand(hand, con) {
     // Each rank offers floor-ish as many trios as it can fill, biggest first,
     // and the richest `con.trios` of all of them are taken. The ranks do not
     // compete for each other's cards, so there is nothing to search.
-    const slots = [];
-    sup.rank.forEach((n, r) => {
-      let left = n;
-      while (left > 0) {
-        const take = Math.min(TRIO_MIN, left);
-        slots.push({ r, n: take });
-        left -= take;
+    // HOW MANY TRIOS A RANK CAN GIVE, AND HOW BIG EACH ONE IS.
+    //
+    // This used to chop each rank into greedy threes with whatever was left
+    // over trailing behind: four Aces became a trio of three and a lone one.
+    // That lone card was a legal trio while one natural and two jokers was a
+    // trio, and v1.9 ended that —
+    //
+    //   "a trio can only have one joker yes correct if only 3"
+    //
+    // — so four Aces and two jokers, which is plainly two trios, was read as
+    // one trio and a stranded card and the contract was refused. Four Aces
+    // have to split 2 and 2.
+    //
+    // Whether 3+1 or 2+2 is right depends on how many trios are wanted and how
+    // many jokers are held, so it is chosen rather than assumed: take k trios
+    // from a rank holding n, which needs 2k naturals and uses min(3k, n) of
+    // them, and search the combinations. con.trios is at most three and there
+    // are at most thirteen ranks, so the search is tiny.
+    const bank = [...sup.rank.entries()].filter(([, n]) => n >= TRIO_MIN - 1);
+    let take = null;
+    const consider = (naturals, picks) => {
+      const filled = picks.reduce((t, x) => t + x.k, 0);
+      // More trios actually filled beats more naturals: an unfilled trio has
+      // to be covered by jokers that are counted once, globally.
+      const better = !take || filled > take.filled ||
+        (filled === take.filled && naturals > take.naturals) ||
+        // WHEN TWO READINGS TIE, SPREAD ACROSS RANKS.
+        //
+        //   "it took my six Ks and split them into 2 trios ... i intended to
+        //    lay down 3 more cards"
+        //
+        // Six Ks and three 10s both read as six naturals. Spread over two
+        // ranks, the spare Ks can be laid onto the K trio afterwards; taken as
+        // two K trios, the 10s are stuck in hand with nowhere to go.
+        (filled === take.filled && naturals === take.naturals &&
+         picks.length > take.picks.length);
+      if (better) take = { naturals, filled, picks: picks.map(x => ({ ...x })) };
+    };
+    const walk = (i, left, naturals, picks) => {
+      if (left === 0 || i >= bank.length) { consider(naturals, picks); return; }
+      const [r, n] = bank[i];
+      const maxK = Math.min(left, Math.floor(n / (TRIO_MIN - 1)));
+      for (let k = maxK; k >= 1; k--) {
+        picks.push({ r, k, n: Math.min(TRIO_MIN * k, n) });
+        walk(i + 1, left - k, naturals + Math.min(TRIO_MIN * k, n), picks);
+        picks.pop();
+      }
+      walk(i + 1, left, naturals, picks);     // skip this rank
+    };
+    walk(0, con.trios, 0, []);
+    // One entry per trio, which is what everything downstream expects.
+    const picked = [];
+    (take ? take.picks : []).forEach(x => {
+      let leftNat = x.n;
+      for (let g = 0; g < x.k; g++) {
+        const groupsAfter = x.k - g - 1;
+        const nThis = Math.min(TRIO_MIN, leftNat - (TRIO_MIN - 1) * groupsAfter);
+        picked.push({ r: x.r, n: nThis });
+        leftNat -= nThis;
       }
     });
-    const picked = slots.sort((a, b) => b.n - a.n).slice(0, con.trios);
     const trioNaturals = picked.reduce((t, x) => t + x.n, 0);
     const used = runNaturals + trioNaturals;
     if (used > best.used) {
@@ -1283,9 +1428,10 @@ function readHand(hand, con) {
     }
   };
 
-  const takeRun = (sup, w) => {
+  const takeRun = (sup, w, skip) => {
     const taken = [];
     w.ranks.forEach(r => {
+      if (skip && skip.includes(r)) return;    // left behind for a trio
       const k = r + '|' + w.suit;
       if ((sup.exact.get(k) || 0) > 0) {
         sup.exact.set(k, sup.exact.get(k) - 1);
@@ -1312,8 +1458,42 @@ function readHand(hand, con) {
     let any = false;
     for (let k = from; k < windows.length; k++) {
       const w = windows[k];
-      const taken = takeRun(sup, w);
+      // A RUN MAY DECLINE A CARD A TRIO CANNOT SPARE.
+      //
+      // Taking every natural it can reach is usually right and was always
+      // assumed. It stopped being safe when a trio of three came to need two
+      // real cards: with 8♠ 9♠ 10♠ 10♠ J♠ and two jokers, grabbing all four
+      // naturals for 8-9-10-J leaves ONE ten, which is no longer a trio, and
+      // the hand was refused — though it is plainly 10♠ 10♠ Jo and 8♠ 9♠ Jo J♠.
+      //
+      // So a rank the run would knock from two down to one is also tried left
+      // behind, with a joker standing in its place. Only those ranks: anything
+      // else is a card the trios never wanted.
+      // Any ONE card it can spare, not only the ones a trio wants. The other
+      // reason to decline is a run still to come out of the same window: with
+      // 10♠ 10♠ J♠ Q♠ K♠ K♠ and two jokers, taking all four for the first run
+      // leaves 10 and K for the second, whose gaps at J and Q sit side by side
+      // and are therefore two jokers side by side. Declining the Q first
+      // splits it 10-J-[Q]-K and 10-[J]-Q-K, which is two legal runs.
+      //
+      // One at a time, and only ranks actually there: every deeper combination
+      // this misses is a hand that would need two separate concessions from
+      // one window, and the search has to stop somewhere.
+      const present = w.ranks.filter(r => (sup.exact.get(r + '|' + w.suit) || 0) > 0);
+      const variants = [null].concat(present.map(r => [r]));
+      for (const skip of variants) {
+      const taken = takeRun(sup, w, skip);
+      // Leaving one behind widens the gaps, and two gaps side by side is two
+      // jokers side by side — which isRun refuses.
+      let touching = false;
       if (taken.length) {
+        for (let q = 0; q + 1 < w.ranks.length; q++) {
+          if (!taken.includes(w.ranks[q]) && !taken.includes(w.ranks[q + 1])) {
+            touching = true; break;
+          }
+        }
+      }
+      if (taken.length && !touching) {
         any = true;
         chosen.push({ suit: w.suit, ranks: w.ranks, taken });
         // `k`, not `k + 1`: the SAME window may be taken twice. Two decks hold
@@ -1325,6 +1505,7 @@ function readHand(hand, con) {
         chosen.pop();
       }
       putRun(sup, w, taken);
+      }
     }
     if (!any) finishWithTrios(sup, chosen, naturals);   // a hand with no run at all
   };
@@ -1367,14 +1548,33 @@ function buildContract(hand, con, extend) {
   read.plan.runs.forEach(r => {
     const cards = [], gaps = [];
     r.ranks.forEach(rank => {
-      const c = takeExact(rank, r.suit);
+      // `taken` is the plan's choice, and it is not always every rank the hand
+      // could cover: a run declines a card a trio cannot spare — see
+      // chooseRuns. Re-deriving it greedily here took that card back and
+      // stranded the trio all over again, one layer down.
+      const wanted = !r.taken || r.taken.includes(rank);
+      const c = wanted ? takeExact(rank, r.suit) : null;
       if (c) cards.push(c); else gaps.push(rank);
     });
     groups.push({ kind: 'run', cards, jokers: gaps.length });
   });
-  read.plan.trios.forEach(rank => {
+  // TWO TRIOS OF ONE RANK SHARE ITS CARDS EVENLY.
+  //
+  // Taking three for the first trio and whatever is left for the second is
+  // what stranded four Aces: the first got three and the second got one, which
+  // since v1.9 is not a trio at all —
+  //
+  //   "a trio can only have one joker yes correct if only 3"
+  //
+  // — so buildContract's own sanity check then threw the whole contract away
+  // and the hand was refused. Each group leaves two behind for every group of
+  // its rank still to come, which splits four as 2 and 2 and six as 3 and 3.
+  read.plan.trios.forEach((rank, i) => {
+    const after = read.plan.trios.slice(i + 1).filter(r => r === rank).length;
+    const avail = pool.filter(c => c.rank === rank).length;
+    const want = Math.max(0, Math.min(TRIO_MIN, avail - (TRIO_MIN - 1) * after));
     const cards = [];
-    for (let k = 0; k < TRIO_MIN; k++) { const c = takeRank(rank); if (c) cards.push(c); }
+    for (let k = 0; k < want; k++) { const c = takeRank(rank); if (c) cards.push(c); }
     groups.push({ kind: 'trio', cards, jokers: TRIO_MIN - cards.length });
   });
   groups.sort((a, b) => b.jokers - a.jokers);
@@ -1520,6 +1720,15 @@ function aiDiscardChoice(seat) {
 // upgrade and it costs nothing on your own turn.
 function buysAJoker(card, seat) {
   if (arm('nojokerbuy', seat)) return null;
+  // A joker you may not take is not a reason to take the card.
+  //
+  //   "Players have to meld their contract before stealing a joker."
+  //
+  // Without this the AI would take the face-up card to buy a joker it cannot
+  // legally buy, then find exchangeJoker refusing — one card worse off, for
+  // nothing. `seat` is optional at a couple of call sites that ask about the
+  // card in the abstract; those are unchanged.
+  if (seat !== undefined && G.players[seat] && !G.players[seat].down) return null;
   for (let s = 0; s < G.seats; s++) {
     for (const m of G.players[s].melds) {
       for (const c of m.cards) {
@@ -1629,16 +1838,32 @@ function aiLayContract(seat) {
 function aiLayOff(seat) {
   const p = G.players[seat];
   let moved = true, any = false;
+  // OWN MELDS FIRST, then everybody else's.
+  //
+  // The order matters and is not arbitrary. A card that fits both your own run
+  // and an opponent's goes on your own, because a meld you own is one you can
+  // keep extending and because the opponent's gets no help it did not need.
+  // Beyond that the seats are taken in turn order, which is as good a rule as
+  // any and is at least repeatable.
+  const targets = () => {
+    const out = [];
+    const order = [seat, ...G.players.map((_, i) => i).filter(i => i !== seat)];
+    order.forEach(os => {
+      if (!G.players[os].down) return;
+      G.players[os].melds.forEach((_, mi) => out.push({ os, mi }));
+    });
+    return out;
+  };
   while (moved && p.hand.length > 1) {
     moved = false;
     for (const card of [...p.hand]) {
       if (p.hand.length <= 1) break;
-      for (let m = 0; m < p.melds.length; m++) {
-        let res = layOff(seat, [card], m);
+      for (const t of targets()) {
+        let res = layOff(seat, [card], t.mi, undefined, t.os);
         // Nobody to ask, so the AI takes the high cap, as it does when laying
         // a contract. A human is asked — see humanLayOff().
         if (res.need === 'declare' && res.choices && res.choices.length) {
-          res = layOff(seat, [card], m, res.choices[res.choices.length - 1]);
+          res = layOff(seat, [card], t.mi, res.choices[res.choices.length - 1], t.os);
         }
         if (res.ok) { moved = true; any = true; break; }
       }
@@ -1804,10 +2029,35 @@ function renderFan(host, cards, faceUp, onClick) {
                         .getPropertyValue('--card-w')) || 76;
   const ch = cw * 1.42;
   const mid = (n - 1) / 2;
-  const room = (host.clientWidth || window.innerWidth) - 24;
-  const lap = n > 1 ? Math.min(cw * 0.82, (room - cw) / (n - 1)) : 0;
   const step = Math.min(4.5, 34 / Math.max(1, n));     // degrees between cards
   const arc  = Math.min(22, 4 + n * 1.4);              // how high the middle rides
+  // A ROTATED CARD IS WIDER THAN A CARD.
+  //
+  // The outermost pair lean by step*mid, and a leaning rectangle needs
+  // ch·sin θ + cw·cos θ of width instead of cw. The room was worked out from
+  // cw alone, so from thirteen cards up — a full hand on the last contract —
+  // the fan ran off both edges of a phone by the difference:
+  //
+  //   7 cards    left  72   right 321
+  //   13 cards   left  -2   right 395      (viewport 393)
+  //
+  // Which also means a card can sit where it cannot be seen, and a SELECTED
+  // card sitting there is a card counted into a contract and invisible.
+  const tiltMax = (step * mid) * Math.PI / 180;
+  // ...AND IT LEANS ABOUT ITS BOTTOM CORNER, NOT ITS MIDDLE.
+  //
+  // `transform-origin: 50% 100%`, so the top corner swings out further than a
+  // card spun about its centre would. The half-width from the pivot is
+  // cw/2·cos θ + ch·sin θ, where the centred version is half of
+  // (cw·cos θ + ch·sin θ) — short by ch·sin θ / 2 on each side.
+  //
+  // It went unseen because the cap on the card size kept the error under a
+  // couple of pixels. Raising the cap so the cards fill the table made it
+  // 7px at 100px cards and 14px at 136 — cards hanging off both edges.
+  const lean = Math.ceil(cw / 2 * Math.cos(tiltMax)
+                       + ch * Math.abs(Math.sin(tiltMax)) - cw / 2);
+  const room = (host.clientWidth || window.innerWidth) - 24 - lean * 2;
+  const lap = n > 1 ? Math.min(cw * 0.82, Math.max(6, (room - cw) / (n - 1))) : 0;
   // The height goes on the FAN, not the row around it. The cards are absolute
   // and sit on the fan's own baseline, so a fan of zero height hung them above
   // it — over the action buttons — with the reserved space left empty below.
@@ -1816,7 +2066,7 @@ function renderFan(host, cards, faceUp, onClick) {
   // bottom centre swings the far corner down by half a width times the sine of
   // the angle. The outermost card was 11px past the bottom of the screen and
   // its corners were being shaved off.
-  const tilt = (step * mid) * Math.PI / 180;
+  const tilt = tiltMax;
   const drop = Math.ceil(Math.abs(Math.sin(tilt)) * cw / 2) + 2;
   const rise = Math.ceil(Math.abs(Math.sin(tilt)) * ch);
   host.style.height = Math.round(ch + arc + rise + drop + 6) + 'px';
@@ -1873,7 +2123,7 @@ function renderFan(host, cards, faceUp, onClick) {
         dropTargets(false);
         const hit = under(d, ev.clientX, ev.clientY);
         if (hit && hit.kind === 'meld') {
-          const res = tryLayOff([c], hit.index);
+          const res = tryLayOff([c], hit.index, undefined, hit.owner);
           // Re-draw whatever the answer was. The card has to go back to the
           // fan either way — left where the drag dropped it, it is a lifted
           // element with no job, covering anything underneath.
@@ -1966,10 +2216,10 @@ function under(dragged, x, y) {
   const e = document.elementFromPoint(x, y);
   dragged.style.pointerEvents = was;
   if (!e || !e.closest) return null;
-  const meld = e.closest('#my-melds .meld');
+  const meld = e.closest('.meld[data-owner]');
   if (meld) {
-    const i = [...el('my-melds').children].indexOf(meld);
-    if (i >= 0) return { kind: 'meld', index: i, node: meld };
+    return { kind: 'meld', index: +meld.dataset.index,
+             owner: +meld.dataset.owner, node: meld };
   }
   const disc = e.closest('#drop-discard');
   if (disc) return { kind: 'discard', node: disc };
@@ -1977,7 +2227,7 @@ function under(dragged, x, y) {
 }
 
 function dropTargets(on) {
-  [...el('my-melds').children].forEach(m => {
+  document.querySelectorAll('.meld[data-owner]').forEach(m => {
     m.classList.toggle('droppable', on);
     if (!on) m.classList.remove('over');
   });
@@ -2079,10 +2329,7 @@ function render() {
   const mm = el('my-melds');
   mm.innerHTML = '';
   G.players[ME].melds.forEach((m, i) => {
-    const e = meldEl(m, ME, i);
-    e.style.cursor = 'pointer';
-    e.addEventListener('click', () => humanLayOff(i));
-    mm.appendChild(e);
+    mm.appendChild(meldEl(m, ME, i));
   });
   // MY OWN SCORE, which was nowhere on the table.
   //
@@ -2146,6 +2393,11 @@ function render() {
 function meldEl(m, ownerSeat, meldIndex) {
   const d = document.createElement('div');
   d.className = 'meld';
+  // Whose meld this is, on the element itself. The drop target used to be
+  // "whatever index this is among #my-melds children", which cannot name a
+  // meld belonging to anybody else — and since v1.9 every meld on the table is
+  // a legal target.
+  if (ownerSeat !== undefined) { d.dataset.owner = ownerSeat; d.dataset.index = meldIndex; }
   m.cards.forEach(c => {
     const e = cardEl(c, true);
     const sf = jokerStandsFor(m, c);
@@ -2175,6 +2427,10 @@ function meldEl(m, ownerSeat, meldIndex) {
     }
     d.appendChild(e);
   });
+  if (ownerSeat !== undefined) {
+    d.style.cursor = 'pointer';
+    d.addEventListener('click', () => humanLayOff(meldIndex, ownerSeat));
+  }
   return d;
 }
 
@@ -2195,6 +2451,7 @@ function couldBuy(joker, meld) {
 // was indistinguishable from one she could not.
 function myMatchFor(joker, meld) {
   if (G.turn !== ME || G.phase !== 'meld') return null;
+  if (!G.players[ME].down) return null;   // contract first — see exchangeJoker()
   return couldBuy(joker, meld);
 }
 
@@ -2212,10 +2469,29 @@ function renderActions() {
     bar.appendChild(b);
     return b;
   };
-  if (!mine) { add(`${SEAT_NAME[G.turn]} is playing…`, null); return; }
+  // Sorting is the coarse version of dragging: by rank gathers the trios, by
+  // suit lines the runs up. Drag from there to taste.
+  //
+  // It goes in on EVERY render, including when it is not my turn, which is
+  // most of the time. Thinking about your hand is the thing you do WHILE
+  // waiting — deciding whether to call hold, or what you are short of — and
+  // the two early returns below used to skip these, so the buttons appeared
+  // only after drawing. Nothing here touches the game: it reorders my own
+  // hand, and selection holds card objects rather than positions, so it is
+  // safe at any moment.
+  const addSort = () => {
+    add('⇅ rank', () => sortHand('rank'));
+    add('⇅ suit', () => sortHand('suit'));
+  };
+  // While the hold prompt is up, the sorts are all that goes here: the strip
+  // beside them already says who threw what, so "West is playing…" would be
+  // saying it twice.
+  if (holdOpen) { addSort(); return; }
+  if (!mine) { add(`${SEAT_NAME[G.turn]} is playing…`, null); addSort(); return; }
   if (G.phase === 'draw') {
     add('Draw from stock', humanDraw);
     if (!G.pileDead && topOfDiscard()) add('Take the face-up card', humanTakeDiscard);
+    addSort();
     return;
   }
   const seln = selected.length;
@@ -2224,10 +2500,7 @@ function renderActions() {
   }
   add('Discard', seln === 1 ? () => humanDiscard(selected[0]) : null, 'warn');
   if (seln) add('Clear', () => { selected = []; render(); });
-  // Sorting is the coarse version of dragging: by rank gathers the trios, by
-  // suit lines the runs up. Drag from there to taste.
-  add('⇅ rank', () => sortHand('rank'));
-  add('⇅ suit', () => sortHand('suit'));
+  addSort();
 }
 
 // ── THE HUMAN'S TURN ────────────────────────────────────────────────────
@@ -2358,7 +2631,7 @@ function pickDeclaration(i, k) {
   askDeclarations(p.groups, p.declares, i + 1);
 }
 
-function humanLayOff(meldIndex) {
+function humanLayOff(meldIndex, ownerSeat) {
   if (G.turn !== ME) { banner(`It is ${SEAT_NAME[G.turn]}'s turn.`, 2600); return; }
   if (G.phase !== 'meld') { banner('Take a card first.', 2600); return; }
   // Silence was the worst part of this: clicking a meld with nothing picked up
@@ -2368,25 +2641,29 @@ function humanLayOff(meldIndex) {
          + 'drag the card onto it.', 4200);
     return;
   }
-  tryLayOff(selected, meldIndex);
+  tryLayOff(selected, meldIndex, undefined, ownerSeat);
 }
 
 // One place for both routes into a lay-off — the tap and the drag — so an
 // ambiguous joker is asked about either way.
-function tryLayOff(cards, meldIndex, declared) {
-  const res = layOff(ME, cards, meldIndex, declared);
-  if (res.need === 'declare') { showLayOffDeclare(cards, meldIndex, res.choices); return res; }
+function tryLayOff(cards, meldIndex, declared, ownerSeat) {
+  if (ownerSeat === undefined) ownerSeat = ME;
+  const res = layOff(ME, cards, meldIndex, declared, ownerSeat);
+  if (res.need === 'declare') {
+    showLayOffDeclare(cards, meldIndex, res.choices, ownerSeat); return res;
+  }
   if (!res.ok) { banner(res.why, 4000); return res; }
   selected = [];
   render();
   return res;
 }
 
-function showLayOffDeclare(cards, meldIndex, choices) {
-  const meld = G.players[ME].melds[meldIndex];
+function showLayOffDeclare(cards, meldIndex, choices, ownerSeat) {
+  if (ownerSeat === undefined) ownerSeat = ME;
+  const meld = G.players[ownerSeat].melds[meldIndex];
   const shown = meld.cards.map(c => c.isJoker ? 'Joker' : c.rank + c.suit).join('  ');
   window._loChoices = choices;
-  window._loPending = { cards, meldIndex };
+  window._loPending = { cards, meldIndex, ownerSeat };
   const after = [...meld.cards, ...cards];
   const btns = choices.map((ch, k) =>
     `<button class="action-btn" style="margin:5px;display:block;width:100%;
@@ -2394,7 +2671,8 @@ function showLayOffDeclare(cards, meldIndex, choices) {
        onclick="pickLayOffDeclaration(${k})">${choiceLine(after, ch)}</button>`).join('');
   el('overlay').innerHTML = `<div class="panel">
       <h2>Where does this run sit?</h2>
-      <p style="opacity:.85;margin:4px 0 6px;">Your run: <b>${shown}</b></p>
+      <p style="opacity:.85;margin:4px 0 6px;">${ownerSeat === ME ? 'Your run'
+        : SEAT_NAME[ownerSeat] + "'s run"}: <b>${shown}</b></p>
       <p style="opacity:.7;font-size:.84rem;margin:0 0 14px;max-width:380px;">
         Pick where the run should sit — the cards in
         <span style="color:var(--gold)">(gold)</span> are what the Jokers become,
@@ -2411,7 +2689,7 @@ function pickLayOffDeclaration(k) {
   if (!p) return;
   window._loPending = null;
   el('overlay').style.display = 'none';
-  tryLayOff(p.cards, p.meldIndex, window._loChoices[k]);
+  tryLayOff(p.cards, p.meldIndex, window._loChoices[k], p.ownerSeat);
 }
 
 function cancelLayOffDeclare() {
@@ -2465,9 +2743,16 @@ function openHold(discarder, aiClaims, top) {
   el('hold-say').innerHTML =
     `${SEAT_NAME[discarder]} threw the <span style="color:var(--gold)">${nameCard(top)}</span>`;
   el('hold-note').textContent = G.turn === nextSeat(discarder, G.seats)
-    ? `you would draw a penalty card too — ${SEAT_NAME[G.turn]} sits closer and may take it first`
-    : 'you would draw a penalty card too';
-  wrap.style.display = 'block';
+    ? `+1 penalty card · ${SEAT_NAME[G.turn]} sits closer`
+    : '+1 penalty card';
+  wrap.style.display = 'flex';
+  // The row used to be hidden here, on the grounds that everything in it was
+  // dead during someone else's turn. Since v1.7 that is no longer true — the
+  // sorts work at any time — and hiding it took them away at the one moment
+  // they matter most: "the message box for hold it and pass appears and
+  // blocks the rank and suit buttons". renderActions leaves just the sorts.
+  el('actions').style.display = '';
+  renderActions();
   const src = el('src-discard');
   if (src) { src.classList.add('holdable'); src.onclick = decideHold.bind(null, true); }
   el('hold-btn').onclick = () => decideHold(true);
@@ -2488,6 +2773,8 @@ function openHold(discarder, aiClaims, top) {
 function closeHold() {
   clearTimeout(holdTimer);
   el('hold-wrap').style.display = 'none';
+  el('actions').style.display = '';
+  renderActions();
   const src = el('src-discard');
   if (src) { src.classList.remove('holdable'); src.onclick = null; }
 }
@@ -2672,10 +2959,35 @@ function newRound(contractIdx, dealer, keepScores, seed) {
 function fitCards() {
   const w = window.innerWidth, h = window.innerHeight;
   const byW = (w - 40) / 11.5;
-  const byH = (h - 250) / 4.2;
-  const cw = Math.max(38, Math.min(78, byW, byH));
-  document.documentElement.style.setProperty('--card-w', Math.round(cw) + 'px');
-  document.documentElement.style.setProperty('--card-h', Math.round(cw * 1.42) + 'px');
+  // 4.3 rather than 4.2, and floor rather than round, for a margin. Measured
+  // against the real layout, 4.2 + round asks for 60 in a 768x500 window where
+  // 59 is the most that fits — one pixel over, and true of the 78-capped
+  // version too, since the cap was not binding down there. At 1512x760 it
+  // landed exactly ON the limit with nothing to spare.
+  const byH = (h - 250) / 4.3;
+  // THE CAP USED TO BE 78, AND IT WAS THE ONLY THING BINDING.
+  //
+  //   "the cards are really small … i think we might be able to make them more
+  //    visible by filling up more of the green space"
+  //
+  // Quite so. At 1512x900 the width rule allows 128 and the height rule 155,
+  // and the cap threw both away — half the table was empty felt. Measured by
+  // binary search against the real layout, the largest card that fits at that
+  // size is 177, and the two rules above come in under the true limit at every
+  // viewport tried (1512x900 down to 393x852), so they can be trusted on their
+  // own. 120 is a chosen size rather than a limit: past it the fan spans the
+  // whole table and the hand starts to read as the only thing on it.
+  const cw = Math.max(38, Math.min(120, byW, byH));
+  const set = (k, v) => document.documentElement.style.setProperty(k, Math.floor(v) + 'px');
+  set('--card-w', cw);
+  set('--card-h', cw * 1.42);
+  // The other seats, in proportion. The floors are exactly what those cards
+  // measured before, so nothing anywhere gets SMALLER than it was; the caps
+  // keep a side seat from crowding the stock.
+  const mini  = Math.max(40, Math.min(64, cw * 0.52));
+  const micro = Math.max(30, Math.min(46, cw * 0.38));
+  set('--mini-w', mini);   set('--mini-h', mini * 1.42);
+  set('--micro-w', micro); set('--micro-h', micro * 1.42);
 }
 window.addEventListener('resize', () => { fitCards(); if (G.players.length) render(); });
 

@@ -32,8 +32,15 @@ live_version() {
 
 ver=$(grep -o "APP_VERSION = '[^']*'" carioca.html | head -1 | cut -d"'" -f2)
 
+app_version() {
+  grep -o "APP_VERSION = '[^']*'" "$HERE/Carioca Rummy.app/Contents/Resources/index.html" \
+    2>/dev/null | head -1 | cut -d"'" -f2
+}
+
 if [ "${1:-}" = "--verify" ]; then
-  echo "Live now: v$(live_version check)   (this working copy is v$ver)"
+  echo "Live now:    v$(live_version check)"
+  echo "Mac app:     v$(app_version)"
+  echo "Working copy: v$ver"
   exit 0
 fi
 
@@ -76,6 +83,24 @@ if ! ./tests/run.sh || ! ./tests/phonelayout.sh; then
 fi
 echo
 
+# THE MAC APP IS PART OF PUBLISHING.
+#
+# It was not, and it quietly fell eight versions behind: built once at v1.3 on
+# 11 November and never again, while 1.4 through 1.11 all went to the web. The
+# app bundles its own copy of the game, so double-clicking it played v1.3 —
+#
+#   "for some reason i cannot start the latest version on my computer"
+#
+# — and nothing said so, because the live site was correct every time. Canasta's
+# ship.sh has always rebuilt its app here; this script never did.
+echo "Rebuilding the Mac app…"
+if ! "$HERE/build.sh" >/dev/null; then
+  echo "publish.sh: build.sh failed — NOT publishing." >&2
+  exit 1
+fi
+echo "    Carioca Rummy.app is now v$(app_version)"
+echo
+
 git push origin main || exit 1
 echo
 echo "Pushed main → v$ver is building on Cloudflare. Waiting for it…"
@@ -85,6 +110,7 @@ for i in $(seq 1 40); do
   got=$(live_version "$i")
   if [ "$got" = "$ver" ]; then
     echo "Live: v$ver is serving at $LIVE"
+    echo "Mac app: v$(app_version) — quit and reopen it to pick this up."
     exit 0
   fi
   printf '  still v%s …\n' "${got:-?}"
