@@ -221,8 +221,13 @@ body {
 /* Smaller cards are a smaller --card-w, never a transform. `scale()` leaves
    the layout box at full size, which is what filled the table with big empty
    rectangles behind the melds. */
-.mini  { --card-w: 40px; --card-h: 57px; }
-.micro { --card-w: 30px; --card-h: 43px; }
+/* The other seats' cards are a FRACTION of the table's, not a fixed size.
+   They were 40px and 30px whatever the screen, which was invisible while the
+   main card was capped at 78 — and glaring the moment the cap came off, with
+   a hand of 128px cards above a row of 40px melds. Their melds are the half
+   she reads, and since v1.9 the half she plays onto. fitCards() sets these. */
+.mini  { --card-w: var(--mini-w, 40px);  --card-h: var(--mini-h, 57px); }
+.micro { --card-w: var(--micro-w, 30px); --card-h: var(--micro-h, 43px); }
 
 /* ── THE LAYOUT ───────────────────────────────────────────────────────
    A column, not absolute positions. North's melds used to flow down over
@@ -400,7 +405,7 @@ body {
 // to it, in her words, are quoted at the rule they settle.
 // ════════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = '1.10';
+const APP_VERSION = '1.11';
 
 // ── THE DECK ────────────────────────────────────────────────────────────
 //   "2 decks of 52 cards including the 4 jokers are used for 2 to 5 players.
@@ -2039,8 +2044,18 @@ function renderFan(host, cards, faceUp, onClick) {
   // Which also means a card can sit where it cannot be seen, and a SELECTED
   // card sitting there is a card counted into a contract and invisible.
   const tiltMax = (step * mid) * Math.PI / 180;
-  const lean = Math.ceil((ch * Math.abs(Math.sin(tiltMax))
-                        + cw * Math.cos(tiltMax) - cw) / 2);
+  // ...AND IT LEANS ABOUT ITS BOTTOM CORNER, NOT ITS MIDDLE.
+  //
+  // `transform-origin: 50% 100%`, so the top corner swings out further than a
+  // card spun about its centre would. The half-width from the pivot is
+  // cw/2·cos θ + ch·sin θ, where the centred version is half of
+  // (cw·cos θ + ch·sin θ) — short by ch·sin θ / 2 on each side.
+  //
+  // It went unseen because the cap on the card size kept the error under a
+  // couple of pixels. Raising the cap so the cards fill the table made it
+  // 7px at 100px cards and 14px at 136 — cards hanging off both edges.
+  const lean = Math.ceil(cw / 2 * Math.cos(tiltMax)
+                       + ch * Math.abs(Math.sin(tiltMax)) - cw / 2);
   const room = (host.clientWidth || window.innerWidth) - 24 - lean * 2;
   const lap = n > 1 ? Math.min(cw * 0.82, Math.max(6, (room - cw) / (n - 1))) : 0;
   // The height goes on the FAN, not the row around it. The cards are absolute
@@ -2944,10 +2959,35 @@ function newRound(contractIdx, dealer, keepScores, seed) {
 function fitCards() {
   const w = window.innerWidth, h = window.innerHeight;
   const byW = (w - 40) / 11.5;
-  const byH = (h - 250) / 4.2;
-  const cw = Math.max(38, Math.min(78, byW, byH));
-  document.documentElement.style.setProperty('--card-w', Math.round(cw) + 'px');
-  document.documentElement.style.setProperty('--card-h', Math.round(cw * 1.42) + 'px');
+  // 4.3 rather than 4.2, and floor rather than round, for a margin. Measured
+  // against the real layout, 4.2 + round asks for 60 in a 768x500 window where
+  // 59 is the most that fits — one pixel over, and true of the 78-capped
+  // version too, since the cap was not binding down there. At 1512x760 it
+  // landed exactly ON the limit with nothing to spare.
+  const byH = (h - 250) / 4.3;
+  // THE CAP USED TO BE 78, AND IT WAS THE ONLY THING BINDING.
+  //
+  //   "the cards are really small … i think we might be able to make them more
+  //    visible by filling up more of the green space"
+  //
+  // Quite so. At 1512x900 the width rule allows 128 and the height rule 155,
+  // and the cap threw both away — half the table was empty felt. Measured by
+  // binary search against the real layout, the largest card that fits at that
+  // size is 177, and the two rules above come in under the true limit at every
+  // viewport tried (1512x900 down to 393x852), so they can be trusted on their
+  // own. 120 is a chosen size rather than a limit: past it the fan spans the
+  // whole table and the hand starts to read as the only thing on it.
+  const cw = Math.max(38, Math.min(120, byW, byH));
+  const set = (k, v) => document.documentElement.style.setProperty(k, Math.floor(v) + 'px');
+  set('--card-w', cw);
+  set('--card-h', cw * 1.42);
+  // The other seats, in proportion. The floors are exactly what those cards
+  // measured before, so nothing anywhere gets SMALLER than it was; the caps
+  // keep a side seat from crowding the stock.
+  const mini  = Math.max(40, Math.min(64, cw * 0.52));
+  const micro = Math.max(30, Math.min(46, cw * 0.38));
+  set('--mini-w', mini);   set('--mini-h', mini * 1.42);
+  set('--micro-w', micro); set('--micro-h', micro * 1.42);
 }
 window.addEventListener('resize', () => { fitCards(); if (G.players.length) render(); });
 
