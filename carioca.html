@@ -245,6 +245,31 @@ body {
 #row-hand  { flex: 0 0 auto; position: relative; }
 .meld-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
 
+/* ── A PHONE ON ITS SIDE ────────────────────────────────────────────────
+   393px of height, and 268 of it was never cards. Measured at 852x393 the top
+   row alone took 196 — its 54px of padding plus North's label, hand and melds
+   — which squeezed the middle row to ZERO, so West and East had no height at
+   all and the fan hung off the bottom.
+
+   The 54px above North is there to keep the contract line off his cards, and
+   that line is one line here rather than two, so it can be much smaller. This
+   is about the fixed furniture, not the cards: the cards were already as small
+   as they are allowed to get. */
+@media (max-height: 470px) {
+  /* The contract line is two stacked lines and sits absolutely at the top, so
+     the padding above North exists purely to clear it. Side by side it is half
+     as tall, and the padding can come down with it — 6px was too greedy and
+     put the line straight across North's chips. */
+  #contract-line { display: flex; gap: 12px; align-items: baseline;
+                   white-space: nowrap; }
+  #row-north { padding: 36px 10px 2px; }
+  #row-melds { padding: 1px 10px; min-height: 0; }
+  #row-acts  { padding: 2px 10px 4px; }
+  #row-north .meld-row, #row-mid .meld-row { gap: 3px; }
+  .seat-label { font-size: 0.76rem; }
+  #contract-line { font-size: 0.8rem; }
+}
+
 /* ── A PHONE ────────────────────────────────────────────────────────────
    Measured at 393x852, where two things broke: the ⇅ suit button ran off the
    right edge of a single unwrapping row of controls, and the top line — the
@@ -254,6 +279,10 @@ body {
    nothing. */
 #row-acts, #actions, #me-bar { flex-wrap: wrap; }
 @media (max-width: 620px) {
+  /* 40px between the stock and the discard is a desktop gap. On a phone it is
+     40px taken from the side seats, which are the tightest thing on the
+     screen. */
+  #centre { gap: 14px; }
   #contract-line { font-size: 0.86rem; line-height: 1.25; max-width: 94vw; }
   #row-north { padding-top: 84px; }
   #row-acts  { gap: 6px; padding: 4px 6px 6px; }
@@ -405,7 +434,7 @@ body {
 // to it, in her words, are quoted at the rule they settle.
 // ════════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = '1.11';
+const APP_VERSION = '1.12';
 
 // ── THE DECK ────────────────────────────────────────────────────────────
 //   "2 decks of 52 cards including the 4 jokers are used for 2 to 5 players.
@@ -2263,7 +2292,15 @@ function render() {
     const host = el('seat-' + s);
     host.innerHTML = '';
     const head = document.createElement('div');
-    head.style.cssText = 'display:flex;gap:7px;align-items:center;justify-content:center;';
+    // WRAPS. The header is name + count + DOWN + what they just did + score,
+    // which on a phone is far wider than the column it sits in — and being
+    // centred, it overflowed half off each side, so West's name and badges
+    // were simply off the left of the screen. It had always been a little
+    // clipped; bigger centre cards narrowed the side columns and made it
+    // obvious. Nothing here is optional information: DOWN decides whether she
+    // can lay off onto them.
+    head.style.cssText = 'display:flex;gap:7px;align-items:center;'
+                       + 'justify-content:center;flex-wrap:wrap;';
     head.innerHTML = `<span class="seat-label">${SEAT_NAME[s]}</span>
       <span class="pill">${p.hand.length}</span>
       ${p.down ? '<span class="pill down">DOWN</span>' : ''}
@@ -2958,13 +2995,51 @@ function newRound(contractIdx, dealer, keepScores, seed) {
 // the height left once the seats, the centre and the buttons have taken theirs.
 function fitCards() {
   const w = window.innerWidth, h = window.innerHeight;
-  const byW = (w - 40) / 11.5;
+  // WIDTH: THE FAN OVERLAPS, SO IT NEVER NEEDS 11.5 WHOLE CARDS ACROSS.
+  //
+  //   "the cards are larger on my desktop but not on the iphone"
+  //
+  // The old rule was (w - 40) / 11.5 — room for thirteen cards at full spread.
+  // That is what a desktop does, and on a 393px phone it asked for 30px cards
+  // and got the 38px floor, while the measured limit there is 147.
+  //
+  // What actually has to hold on a narrow screen is that the sliver of each
+  // card left showing still carries its corner index — the rank and suit at
+  // top-left, which end around 0.38 of the way across (5% offset, 0.30em
+  // glyphs). Require 0.42 and the index is always readable; the card is then
+  // free to grow, and the INDEX GROWS WITH IT, which is the thing she is
+  // actually asking for. On her phone that is 38px cards with 11px glyphs
+  // today against 56px cards with 17px glyphs.
+  //
+  // Solved by searching rather than algebra: `lean` depends on the card size
+  // it is helping to choose, so the closed form is circular.
+  const FAN_N = 13;            // the largest hand ever dealt — contract 7
+  const SHOW  = 0.42;          // of each card, kept visible in a full fan
+  const fanFits = (cw) => {
+    const ch = cw * 1.42, mid = (FAN_N - 1) / 2;
+    const t = Math.min(4.5, 34 / FAN_N) * mid * Math.PI / 180;
+    const lean = cw / 2 * Math.cos(t) + ch * Math.sin(t) - cw / 2;
+    const room = w - 24 - lean * 2;
+    if (room <= cw) return false;
+    return Math.min(cw * 0.82, (room - cw) / (FAN_N - 1)) >= cw * SHOW;
+  };
+  let byW = 38;
+  for (let c = 200; c >= 38; c--) if (fanFits(c)) { byW = c; break; }
   // 4.3 rather than 4.2, and floor rather than round, for a margin. Measured
   // against the real layout, 4.2 + round asks for 60 in a 768x500 window where
   // 59 is the most that fits — one pixel over, and true of the 78-capped
   // version too, since the cap was not binding down there. At 1512x760 it
   // landed exactly ON the limit with nothing to spare.
-  const byH = (h - 250) / 4.3;
+  // HEIGHT: 268px of the screen is never cards — the top strip, the melds row,
+  // the buttons. 250 was 3px optimistic in a 852x393 window, which is this
+  // phone on its side: the rule asked for 33 where 30 is all that fits, and
+  // the 38px floor below then forced it bigger still. Pre-existing, and
+  // invisible while no test looked at a landscape phone.
+  // ...and 218 once the short-screen media query below 470px trims that
+  // furniture back. Measured at 852x393: with the full chrome 30 was the most
+  // that fitted, with it trimmed 47 is, and leaving the constant at 268 would
+  // have spent the room it just freed on nothing.
+  const byH = (h - (h <= 470 ? 218 : 268)) / 4.3;
   // THE CAP USED TO BE 78, AND IT WAS THE ONLY THING BINDING.
   //
   //   "the cards are really small … i think we might be able to make them more
@@ -2977,7 +3052,10 @@ function fitCards() {
   // viewport tried (1512x900 down to 393x852), so they can be trusted on their
   // own. 120 is a chosen size rather than a limit: past it the fan spans the
   // whole table and the hand starts to read as the only thing on it.
-  const cw = Math.max(38, Math.min(120, byW, byH));
+  // The floor is 28, not 38. A floor is there so cards never shrink to
+  // nothing, but it must never force a card LARGER than the screen holds —
+  // that is how the landscape phone came to overflow.
+  const cw = Math.max(28, Math.min(120, byW, byH));
   const set = (k, v) => document.documentElement.style.setProperty(k, Math.floor(v) + 'px');
   set('--card-w', cw);
   set('--card-h', cw * 1.42);

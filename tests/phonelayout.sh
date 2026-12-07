@@ -15,6 +15,20 @@ CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 [ -f "$GAME" ] || { echo "error: game not found at $GAME" >&2; exit 1; }
+
+# Given no size, check BOTH ways up. The phone is held upright nearly always,
+# and that is exactly why landscape went unlooked at and was quietly
+# overflowing: 268px of the 393 available was fixed furniture, the top row
+# alone took 196 of it, and the middle row — West and East — was squeezed to
+# nothing.
+if [ $# -lt 3 ]; then
+  rc=0
+  "$0" "$GAME" 393 852 || rc=1
+  echo
+  "$0" "$GAME" 852 393 || rc=1
+  exit $rc
+fi
+
 cp "$GAME" "$TMP/index.html"
 
 cat > "$TMP/probe.html" <<'HTML'
@@ -140,8 +154,44 @@ document.getElementById('f').addEventListener('load', function(){
          hits.length ? hits.slice(0,3).join('; ') : boxes.length+' runs checked');
 
       // Cards big enough to read.
+      //
+      //   "the cards are larger on my desktop but not on the iphone"
+      //
+      // The width rule asked for room for thirteen cards at FULL spread, which
+      // on a 393px screen is 30px, and the floor then gave 38. The fan
+      // overlaps, so what actually has to hold is that the visible sliver of
+      // each card still carries its corner index — see fitCards(). 48 is well
+      // under what that yields (54 at 393x852) and well over the old 38, so it
+      // fails loudly if the rule is ever reverted.
+      // On its side there is simply less height to spend — 47 is the measured
+      // ceiling at 852x393 against 147 at 393x852 — so the bar is lower there
+      // rather than absent.
       var cw = parseFloat(getComputedStyle(d.documentElement).getPropertyValue('--card-w'));
-      ok('cards are big enough to read', cw >= 34, cw + 'px wide');
+      var want = H > W ? 48 : 36;
+      ok('cards are big enough to read', cw >= want, cw + 'px wide, wanted ' + want);
+
+      // EVERY SEAT'S CONTENT, not just its box.
+      //
+      // The side seats sit in a narrow column and their header — name, count,
+      // DOWN, what they just did, score — is wider than it. Centred and
+      // unwrapped, it overflowed half off each side, so West's name and its
+      // DOWN badge were off the left edge of the phone entirely. The box
+      // itself was within bounds the whole time, which is why checking the
+      // box found nothing. DOWN is not decoration: it says whether she may
+      // lay off onto them.
+      var spill = [];
+      ['seat-1', 'seat-2', 'seat-3'].forEach(function (id) {
+        var e = d.getElementById(id); if (!e) return;
+        var lo = 1e9, hi = -1e9;
+        e.querySelectorAll('*').forEach(function (x) {
+          var b = x.getBoundingClientRect();
+          if (b.width < 1 && b.height < 1) return;
+          lo = Math.min(lo, b.left); hi = Math.max(hi, b.right);
+        });
+        if (lo < -1 || hi > W + 1) spill.push(id + ' [' + Math.round(lo) + '..' + Math.round(hi) + ']');
+      });
+      ok('no seat spills off the side', spill.length === 0,
+         spill.length ? spill.join(' ') : 'all three on screen');
     } catch (e) { ok('the probe ran', false, e.message); }
     finish();
   }, 700);
