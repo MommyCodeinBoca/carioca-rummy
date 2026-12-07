@@ -247,6 +247,53 @@ document.getElementById('f').addEventListener('load', function(){
       d.documentElement.style.setProperty('--safe-top', '0px');
       d.documentElement.style.setProperty('--safe-bottom', '0px');
       w.eval('fitCards(); render();');
+
+      // A SHALLOW FAN THAT USES THE WHOLE WIDTH.
+      //
+      //   "the cards are closer to each other side by side … the cards begin
+      //    to collide with one another after a while"
+      //
+      // Two separate things, and the second one is the subtler:
+      //
+      //  · TILT. Up to 4.5 degrees a card meant a long hand crossed its own
+      //    edges at a dozen angles and read as a wall of pips.
+      //  · SPREAD. fitCards() sized the cards from its own private copy of
+      //    the lean formula while renderFan() laid them out with another.
+      //    Flattening the fan changed one and not the other, so the room the
+      //    flatter fan freed was never spent and the cards stayed small. One
+      //    formula now — fanLean() — and this catches them drifting apart,
+      //    because a fan sized for a bigger lean than it has leaves a visible
+      //    margin down both sides.
+      var fanBad = [];
+      [7, 13, 22].forEach(function (n) {
+        w.eval('G.turn=0; G.phase="meld";'
+             + 'G.players[0].hand=Array.from({length:' + n + '},function(_,i){'
+             + ' return {rank:RANKS[i%13],suit:SUITS[i%4],isJoker:false,id:"y"+i};});'
+             + 'render();');
+        var kids = [].slice.call(d.getElementById('my-hand').children);
+        var lo = 1e9, hi = -1e9, tilt = 0;
+        kids.forEach(function (k) {
+          var b = k.getBoundingClientRect();
+          lo = Math.min(lo, b.left); hi = Math.max(hi, b.right);
+          var m = /rotate\(([-0-9.]+)deg\)/.exec(k.style.transform || '');
+          if (m) tilt = Math.max(tilt, Math.abs(parseFloat(m[1])));
+        });
+        if (tilt > 12) fanBad.push(n + 'c tilts ' + tilt.toFixed(1) + '°');
+        // Spread is only expected to fill the screen when the WIDTH is what
+        // limits the overlap. A short hand on a wide screen spaces its cards
+        // at the 0.82-of-a-card cap and is meant to sit narrower than the
+        // table — asserting otherwise would be demanding a bug.
+        // Measured from the geometry, not from rotated bounding boxes: the
+        // end cards lean, so the gap between their boxes is not the overlap.
+        var cwNow = parseFloat(getComputedStyle(d.documentElement)
+                      .getPropertyValue('--card-w'));
+        var natural = cwNow + cwNow * 0.82 * (n - 1);   // the widest it would ever be
+        var capped = natural < W * 0.85;
+        if (!capped && (hi - lo) / W < 0.85) fanBad.push(n + 'c spans only ' +
+            Math.round((hi - lo) / W * 100) + '% of the width');
+      });
+      ok('the fan is shallow and uses the width', fanBad.length === 0,
+         fanBad.length ? fanBad.join('; ') : '7, 13, 22 cards');
     } catch (e) { ok('the probe ran', false, e.message); }
     finish();
   }, 700);

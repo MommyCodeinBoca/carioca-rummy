@@ -455,7 +455,7 @@ body {
 // to it, in her words, are quoted at the rule they settle.
 // ════════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = '1.13';
+const APP_VERSION = '1.14';
 
 // ── THE DECK ────────────────────────────────────────────────────────────
 //   "2 decks of 52 cards including the 4 jokers are used for 2 to 5 players.
@@ -2076,6 +2076,32 @@ function cardEl(c, faceUp) {
 }
 
 // ── THE FAN ─────────────────────────────────────────────────────────────
+// HOW FAR THE FAN LEANS, IN ONE PLACE.
+//
+// fitCards() has to know this to choose a card size, and renderFan() has to
+// know it to lay the cards out. They each had their own copy of the formula,
+// and flattening the fan moved one and not the other: the cards went on being
+// sized for a spread they no longer had, so the room freed by the flatter fan
+// was simply never spent. Three bugs in this file have been two tallies of one
+// number drifting apart; this is the fourth, and now there is one tally.
+//
+// A SHALLOW FAN, NOT A PEACOCK'S TAIL:
+//
+//   "the cards are closer to each other side by side … the cards begin to
+//    collide with one another after a while"
+//
+// Up to 4.5 degrees a card meant a long hand crossed its own edges at a dozen
+// angles and read as a wall. Upright and side by side, each corner stands
+// clear of its neighbour's.
+function fanStep(n) { return Math.min(2.0, 18 / Math.max(1, n)); }
+
+// The extra width one end card needs beyond cw/2, leaning about its BOTTOM
+// corner (transform-origin: 50% 100%) rather than its middle.
+function fanLean(cw, n) {
+  const t = fanStep(n) * ((n - 1) / 2) * Math.PI / 180;
+  return cw / 2 * Math.cos(t) + cw * 1.42 * Math.abs(Math.sin(t)) - cw / 2;
+}
+
 // Her sample arcs the hand, so each card gets a rotation about a pivot well
 // below the row. The spread narrows as the hand grows, so thirteen cards sit
 // in the same width as seven rather than running off the table.
@@ -2087,8 +2113,21 @@ function renderFan(host, cards, faceUp, onClick) {
                         .getPropertyValue('--card-w')) || 76;
   const ch = cw * 1.42;
   const mid = (n - 1) / 2;
-  const step = Math.min(4.5, 34 / Math.max(1, n));     // degrees between cards
-  const arc  = Math.min(22, 4 + n * 1.4);              // how high the middle rides
+  // A SHALLOW FAN, NOT A PEACOCK'S TAIL.
+  //
+  //   "it is from a different game, so you see that the bottom of the fan is
+  //    not showing and the cards are closer to each other side by side …
+  //    the cards begin to collide with one another after a while"
+  //
+  // The old spread was up to 4.5 degrees a card, so a long hand crossed its
+  // own edges at a dozen different angles and read as a wall rather than a
+  // row of cards. Upright and side by side, each card's corner stands clear
+  // of its neighbour's, which is what her reference does.
+  //
+  // It pays for itself twice: a card that leans less is narrower, so the fan
+  // needs less room, so the cards may be bigger. See `lean` below.
+  const step = fanStep(n);                             // degrees between cards
+  const arc  = Math.min(11, 3 + n * 0.6);              // how high the middle rides
   // A ROTATED CARD IS WIDER THAN A CARD.
   //
   // The outermost pair lean by step*mid, and a leaning rectangle needs
@@ -2102,6 +2141,7 @@ function renderFan(host, cards, faceUp, onClick) {
   // Which also means a card can sit where it cannot be seen, and a SELECTED
   // card sitting there is a card counted into a contract and invisible.
   const tiltMax = (step * mid) * Math.PI / 180;
+  // (fanLean below is the same number fitCards sizes the cards by.)
   // ...AND IT LEANS ABOUT ITS BOTTOM CORNER, NOT ITS MIDDLE.
   //
   // `transform-origin: 50% 100%`, so the top corner swings out further than a
@@ -2112,8 +2152,7 @@ function renderFan(host, cards, faceUp, onClick) {
   // It went unseen because the cap on the card size kept the error under a
   // couple of pixels. Raising the cap so the cards fill the table made it
   // 7px at 100px cards and 14px at 136 — cards hanging off both edges.
-  const lean = Math.ceil(cw / 2 * Math.cos(tiltMax)
-                       + ch * Math.abs(Math.sin(tiltMax)) - cw / 2);
+  const lean = Math.ceil(fanLean(cw, n));
   const room = (host.clientWidth || window.innerWidth) - 24 - lean * 2;
   const lap = n > 1 ? Math.min(cw * 0.82, Math.max(6, (room - cw) / (n - 1))) : 0;
   // The height goes on the FAN, not the row around it. The cards are absolute
@@ -3105,10 +3144,7 @@ function fitCards() {
   // so a bigger card spends that sliver on bigger glyphs.
   const SHOW  = 0.34;
   const fanFits = (cw) => {
-    const ch = cw * 1.42, mid = (FAN_N - 1) / 2;
-    const t = Math.min(4.5, 34 / FAN_N) * mid * Math.PI / 180;
-    const lean = cw / 2 * Math.cos(t) + ch * Math.sin(t) - cw / 2;
-    const room = w - 24 - lean * 2;
+    const room = w - 24 - fanLean(cw, FAN_N) * 2;
     if (room <= cw) return false;
     return Math.min(cw * 0.82, (room - cw) / (FAN_N - 1)) >= cw * SHOW;
   };

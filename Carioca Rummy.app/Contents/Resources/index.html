@@ -25,6 +25,11 @@
   --ink: #16281a;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* The notch and the home indicator, as variables rather than bare env() —
+   a headless browser reports both as zero, so routed through :root they can
+   be forced in a test and the iPhone layout actually checked. */
+:root { --safe-top: env(safe-area-inset-top, 0px);
+        --safe-bottom: env(safe-area-inset-bottom, 0px); }
 html, body {
   margin: 0; height: 100%; overflow: hidden;
   font-family: 'Trebuchet MS', 'Gill Sans', system-ui, sans-serif;
@@ -61,6 +66,8 @@ body {
 .card .ix.tl { top: 3%; left: 5%; }
 .card .ix.br { bottom: 3%; right: 5%; transform: rotate(180deg); }
 .card .ix .s { font-size: calc(var(--card-w) * 0.26); }
+.card .ix.wide { font-size: calc(var(--card-w) * 0.265); letter-spacing: -0.07em; }
+.card .ix.wide .s { letter-spacing: 0; font-size: calc(var(--card-w) * 0.26); }
 
 /* The body: a pip grid for 2–10, a large glyph for A, and a panel for courts. */
 .card .pips {
@@ -123,7 +130,21 @@ body {
 .fan .card { position: absolute; bottom: 0; transform-origin: 50% 100%; }
 
 /* ── SEATS AND THE CENTRE ───────────────────────────────────────────── */
-#table { position: relative; width: 100%; height: 100%; }
+/* THE NOTCH.
+   `viewport-fit=cover` has always been in the meta tag, which means the page
+   is handed the WHOLE screen including the strip behind the status bar — and
+   nothing ever used env(safe-area-inset-*), so on an iPhone the contract line
+   was drawn underneath the clock and the battery:
+
+     "at the top the contract has disappeared"
+
+   Padding here moves the flex rows; the absolutely-positioned buttons and
+   contract line carry the same inset themselves, since `top` on them is
+   measured from the padding box and padding does not shift it. */
+#table { position: relative; width: 100%; height: 100%;
+         box-sizing: border-box;
+         padding-top: var(--safe-top);
+         padding-bottom: var(--safe-bottom); }
 .seat-label {
   font-weight: 700; letter-spacing: 0.04em;
   text-shadow: 0 1px 3px rgba(0,0,0,0.6);
@@ -392,11 +413,11 @@ body {
 </head>
 <body>
 <div id="table">
-  <button class="round-btn" id="btn-menu" style="position:absolute;top:12px;left:12px;">☰</button>
-  <button class="round-btn" id="btn-help" style="position:absolute;top:12px;left:66px;">?</button>
-  <button class="round-btn" id="btn-settings" style="position:absolute;top:12px;right:12px;">⚙</button>
+  <button class="round-btn" id="btn-menu" style="position:absolute;top:calc(12px + var(--safe-top));left:12px;">☰</button>
+  <button class="round-btn" id="btn-help" style="position:absolute;top:calc(12px + var(--safe-top));left:66px;">?</button>
+  <button class="round-btn" id="btn-settings" style="position:absolute;top:calc(12px + var(--safe-top));right:12px;">⚙</button>
 
-  <div id="contract-line" style="position:absolute;top:14px;left:50%;transform:translateX(-50%);text-align:center;z-index:5;"></div>
+  <div id="contract-line" style="position:absolute;top:calc(14px + var(--safe-top));left:50%;transform:translateX(-50%);text-align:center;z-index:5;"></div>
 
   <div class="row" id="row-north"><div id="seat-2" class="mini"></div></div>
   <div class="row" id="row-mid">
@@ -434,7 +455,7 @@ body {
 // to it, in her words, are quoted at the rule they settle.
 // ════════════════════════════════════════════════════════════════════════
 
-const APP_VERSION = '1.12';
+const APP_VERSION = '1.13';
 
 // ── THE DECK ────────────────────────────────────────────────────────────
 //   "2 decks of 52 cards including the 4 jokers are used for 2 to 5 players.
@@ -505,6 +526,9 @@ const CONTRACTS = [
   { deal: 13, trios: 0, runs: 3, name: '3 runs' },
 ];
 
+// How much of a card's height the hand row reserves on a phone. The rest runs
+// off the bottom of the screen — see renderFan.
+const HAND_SHOW = 0.72;
 const TRIO_MIN = 3;
 const RUN_MIN  = 4;
 
@@ -2026,8 +2050,13 @@ function cardEl(c, faceUp) {
     return d;
   }
   d.classList.add(RED_SUITS.includes(c.suit) ? 'red' : 'black');
-  const ix = `<div class="ix tl">${c.rank}<span class="s">${c.suit}</span></div>
-              <div class="ix br">${c.rank}<span class="s">${c.suit}</span></div>`;
+  // "10" is the only two-character rank, and in a fanned hand only the left
+  // sliver of a card shows — so it is the one index that gets cut in half by
+  // the card in front. Condensed, it occupies about what a single character
+  // does and survives the overlap.
+  const wide = c.rank === '10' ? ' wide' : '';
+  const ix = `<div class="ix tl${wide}">${c.rank}<span class="s">${c.suit}</span></div>
+              <div class="ix br${wide}">${c.rank}<span class="s">${c.suit}</span></div>`;
   let body;
   if (PIPS[c.rank]) {
     const n = PIPS[c.rank];
@@ -2098,7 +2127,20 @@ function renderFan(host, cards, faceUp, onClick) {
   const tilt = tiltMax;
   const drop = Math.ceil(Math.abs(Math.sin(tilt)) * cw / 2) + 2;
   const rise = Math.ceil(Math.abs(Math.sin(tilt)) * ch);
-  host.style.height = Math.round(ch + arc + rise + drop + 6) + 'px';
+  // THE BOTTOM OF THE HAND MAY RUN OFF THE SCREEN.
+  //
+  //   "i think the cards can get closer to each other and the bottom of the
+  //    cards can be clipped like in the IMG_5658.PNG"
+  //
+  // Quite right, and it is how a hand held in front of you actually looks:
+  // the top of each card is the part that identifies it, and the rest is
+  // just where the pips live. Reserving the WHOLE card height meant a phone
+  // spent a third of its screen on the lower halves of cards.
+  //
+  // Only where the room is tight — a desktop has height to spare and a
+  // half-card sliding off the bottom there would look like a bug.
+  const show = (host.id === 'my-hand' && window.innerWidth <= 620) ? HAND_SHOW : 1;
+  host.style.height = Math.round(ch * show + arc + rise + drop + 6) + 'px';
   cards.forEach((c, i) => {
     const d = cardEl(c, faceUp);
     const off = i - mid;
@@ -2275,6 +2317,22 @@ function markOver(dragged, x, y) {
   if (hit) hit.node.classList.add('over');
 }
 
+// Tighten a row of overlapping cards until it fits `room`, and no further.
+// The CSS overlap is a fixed fraction of the card, which is right until there
+// are enough cards for the fraction to stop mattering.
+function squeezeRow(row, room) {
+  const kids = [...row.children];
+  if (kids.length < 2) return;
+  const cw = kids[0].getBoundingClientRect().width;
+  if (!cw) return;
+  const cur = Math.abs(parseFloat(getComputedStyle(kids[1]).marginLeft) || 0);
+  let step = cw - cur;                              // what each extra card adds
+  const need = (room - cw) / (kids.length - 1);
+  if (need < step) step = Math.max(3, need);        // never fully on top of each other
+  if (step >= cw - cur) return;                     // already fits
+  kids.slice(1).forEach(k => { k.style.marginLeft = (step - cw) + 'px'; });
+}
+
 // ── THE WHOLE TABLE ─────────────────────────────────────────────────────
 function render() {
   if (!G.players.length) return;
@@ -2317,6 +2375,24 @@ function render() {
     melds.className = 'meld-row';
     p.melds.forEach((m, mi) => melds.appendChild(meldEl(m, s, mi)));
     host.appendChild(melds);
+    // A SEAT'S CARDS HAVE TO FIT THE SEAT.
+    //
+    // Their backs overlap by a FIXED fraction, so the row simply grew with the
+    // hand: seven cards fitted the column and eleven did not, and being
+    // centred it hung off both edges of the phone. The later contracts deal up
+    // to thirteen, so this is the ordinary case, not an extreme one.
+    //
+    //   "on the iphone … you will see that at the top the contract has
+    //    disappeared" — and in the same picture West's and East's hands run
+    //    off both sides.
+    //
+    // Squeezed only as far as needed: a hand that already fits is untouched.
+    const room = (s === 2 ? (host.parentElement || host).clientWidth
+                          : host.clientWidth) - 10;
+    if (room > 0) {
+      squeezeRow(backs, room);
+      [...melds.children].forEach(m => squeezeRow(m, room));
+    }
   });
 
   // Stock and discard, centre table.
@@ -2994,7 +3070,13 @@ function newRound(contractIdx, dealer, keepScores, seed) {
 // so it sizes to whichever runs out first — the width thirteen cards need, or
 // the height left once the seats, the centre and the buttons have taken theirs.
 function fitCards() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = window.innerWidth;
+  // The height to spend is what is left after the notch and the home
+  // indicator, not the whole screen — see #table.
+  const t = document.getElementById('table');
+  const pad = t ? (parseFloat(getComputedStyle(t).paddingTop) || 0)
+                + (parseFloat(getComputedStyle(t).paddingBottom) || 0) : 0;
+  const h = window.innerHeight - pad;
   // WIDTH: THE FAN OVERLAPS, SO IT NEVER NEEDS 11.5 WHOLE CARDS ACROSS.
   //
   //   "the cards are larger on my desktop but not on the iphone"
@@ -3014,7 +3096,14 @@ function fitCards() {
   // Solved by searching rather than algebra: `lean` depends on the card size
   // it is helping to choose, so the closed form is circular.
   const FAN_N = 13;            // the largest hand ever dealt — contract 7
-  const SHOW  = 0.42;          // of each card, kept visible in a full fan
+  // 0.34 of each card stays visible in a full fan. It was 0.42, chosen to keep
+  // the WHOLE corner index clear of the next card — but the index's widest
+  // part is the two-character "10", and that is condensed now, so the real
+  // requirement is the suit glyph beneath it at about 0.31. The difference is
+  // 54px cards against 63px, which is the "closer to each other" she asked
+  // for: the sliver is fixed at ~21px by the screen width whatever happens,
+  // so a bigger card spends that sliver on bigger glyphs.
+  const SHOW  = 0.34;
   const fanFits = (cw) => {
     const ch = cw * 1.42, mid = (FAN_N - 1) / 2;
     const t = Math.min(4.5, 34 / FAN_N) * mid * Math.PI / 180;
