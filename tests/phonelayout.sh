@@ -167,7 +167,7 @@ document.getElementById('f').addEventListener('load', function(){
       // ceiling at 852x393 against 147 at 393x852 — so the bar is lower there
       // rather than absent.
       var cw = parseFloat(getComputedStyle(d.documentElement).getPropertyValue('--card-w'));
-      var want = H > W ? 48 : 36;
+      var want = H > W ? 60 : 36;
       ok('cards are big enough to read', cw >= want, cw + 'px wide, wanted ' + want);
 
       // EVERY SEAT'S CONTENT, not just its box.
@@ -192,6 +192,61 @@ document.getElementById('f').addEventListener('load', function(){
       });
       ok('no seat spills off the side', spill.length === 0,
          spill.length ? spill.join(' ') : 'all three on screen');
+
+      // ...AT EVERY HAND SIZE THEY CAN HOLD.
+      //
+      // Their backs overlapped by a fixed fraction of a card, so the row grew
+      // with the hand and ran off both edges from eleven cards up — and the
+      // last contracts deal thirteen. The dealt seven fitted, which is all
+      // this ever looked at.
+      var wide = [];
+      [9, 11, 13].forEach(function (n) {
+        w.eval('[1,2,3].forEach(function(s){'
+             + ' G.players[s].hand=Array.from({length:' + n + '},function(_,i){'
+             + '  return {rank:RANKS[i%13],suit:SUITS[i%4],isJoker:false,id:s+"q"+i};});});'
+             + 'render();');
+        ['seat-1', 'seat-2', 'seat-3'].forEach(function (id) {
+          var e = d.getElementById(id); if (!e) return;
+          var lo = 1e9, hi = -1e9;
+          e.querySelectorAll('*').forEach(function (x) {
+            var b = x.getBoundingClientRect();
+            if (b.width < 1 && b.height < 1) return;
+            lo = Math.min(lo, b.left); hi = Math.max(hi, b.right);
+          });
+          if (lo < -1 || hi > W + 1) wide.push(n + 'c ' + id);
+        });
+      });
+      ok('...nor when the others hold a full hand', wide.length === 0,
+         wide.length ? wide.join(' ') : '9, 11, 13 cards each');
+
+      // THE NOTCH.
+      //
+      //   "at the top the contract has disappeared"
+      //
+      // viewport-fit=cover hands the page the whole screen, the strip behind
+      // the clock included, and nothing used the safe-area insets — so in a
+      // PWA the contract line was drawn underneath the status bar. The insets
+      // come through :root variables so they can be forced here; a headless
+      // browser reports them as zero and would otherwise prove nothing.
+      d.documentElement.style.setProperty('--safe-top', '59px');
+      d.documentElement.style.setProperty('--safe-bottom', '34px');
+      w.eval('fitCards(); G.turn=0; G.phase="meld"; render();');
+      var under = [];
+      ['contract-line', 'btn-menu', 'btn-help', 'btn-settings'].forEach(function (id) {
+        var e = d.getElementById(id); if (!e) return;
+        if (e.getBoundingClientRect().top < 59) under.push(id);
+      });
+      ok('nothing hides behind the status bar', under.length === 0,
+         under.length ? under.join(', ') + ' under the notch' : 'all four clear of it');
+      var fanLow = -1e9;
+      Array.prototype.forEach.call(d.getElementById('my-hand').children, function (c) {
+        fanLow = Math.max(fanLow, c.getBoundingClientRect().bottom);
+      });
+      ok('...and the hand clears the home indicator',
+         fanLow <= H - 34 + 1, Math.round(fanLow) + ' of ' + (H - 34));
+      d.documentElement.style.setProperty('--safe-top', '0px');
+      d.documentElement.style.setProperty('--safe-bottom', '0px');
+      w.eval('fitCards(); render();');
     } catch (e) { ok('the probe ran', false, e.message); }
     finish();
   }, 700);
